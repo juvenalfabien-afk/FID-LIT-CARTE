@@ -93,6 +93,8 @@ a.btn{text-decoration:none;box-sizing:border-box}
 .stamp svg{width:46%;height:46%}
 .stamp.on{border:2px solid var(--gold);background-color:#C9A84C;background-image:radial-gradient(circle at 35% 30%,#E2C06A,#B08F3C 70%);color:var(--ink);box-shadow:0 6px 16px rgba(201,168,76,.3)}
 .stamp .wheelmark{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;background:var(--gold-grad,#C9A84C);color:#0B1629;display:grid;place-items:center;box-shadow:0 2px 6px rgba(0,0,0,.35)}.stamp .wheelmark svg{width:14px;height:14px}
+.gold-due{margin:10px 0 0;text-align:center;font-size:15px;font-weight:800;color:#E2C06A;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px;line-height:1.45}
+.gold-due.lost{color:#F0EBE1;text-decoration:none;background:rgba(224,97,79,.16);border:1px solid rgba(224,97,79,.45);border-radius:12px;padding:10px 12px;font-weight:700}
 .rulebar{margin:8px 0 0;text-align:center;font-size:13px;color:rgba(240,235,225,.7)}
 .stamp.gift{border-style:solid;border-color:rgba(226,192,106,.6);color:var(--gold-soft)}
 .stamp.gift.ready{background:var(--gold-grad);color:var(--ink);animation:pulse 1.6s ease-in-out infinite}
@@ -339,6 +341,7 @@ a.btn{text-decoration:none;box-sizing:border-box}
           <div class="stamps" id="c-stamps"></div>
           <div class="progress"><i id="c-progress" style="width:0"></i></div>
           <p class="next" id="c-next"></p>
+          <p class="gold-due" id="c-due" hidden></p>
           <p class="rulebar" id="c-rule">9 coupes = la 10<sup>e</sup> offerte · 🎡 roue aux cases 3 et 6</p>
         </article>
 
@@ -508,6 +511,7 @@ a.btn{text-decoration:none;box-sizing:border-box}
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function firstName(n) { n = String(n || "").trim(); return n ? n.split(/\s+/)[0] : ""; }
   function fmtWhen(iso) { try { var d = new Date(iso); return d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }) + " à " + d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }); } catch (e) { return ""; } }
+  function fmtLong(iso) { try { return new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long" }); } catch (e) { return ""; } }
   function fmtDate(iso) { try { return new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }); } catch (e) { return ""; } }
   function daysLeft(iso) { return Math.ceil((new Date(iso).getTime() - Date.now()) / 86400000); }
 
@@ -747,6 +751,15 @@ a.btn{text-decoration:none;box-sizing:border-box}
     $("c-next").textContent = hasCoupe ? "Ta carte est pleine : ta prochaine coupe est offerte !"
       : left === 1 ? "Plus qu'une coupe avant ta coupe offerte."
       : "Encore " + Math.max(left, 0) + " coupes avant ta " + size + "e coupe offerte.";
+    var coupeR = d.rewards.find(function (r) { return r.type === "coupe"; }), due = $("c-due");
+    if (coupeR) {
+      due.className = "gold-due"; due.hidden = false;
+      due.textContent = "⏳ Tu as " + d.salon.reward_days + " jours pour l'utiliser : jusqu'au " + fmtLong(coupeR.expires_at) + ". Passé cette date, elle est perdue.";
+    } else if (d.expired_at) {
+      due.className = "gold-due lost"; due.hidden = false;
+      $("c-next").textContent = "Ta coupe offerte a expiré le " + fmtLong(d.expired_at) + ".";
+      due.textContent = "Tu as dépassé le délai de " + d.salon.reward_days + " jours pour l'utiliser. Ta carte redémarre à ton prochain passage.";
+    } else { due.hidden = true; }
 
     // Roue
     var tk = d.card.wheel_tokens;
@@ -807,7 +820,7 @@ a.btn{text-decoration:none;box-sizing:border-box}
   function celebrate() {
     if (document.getElementById("fete")) return;
     var o = document.createElement("div"); o.className = "fete"; o.id = "fete"; o.setAttribute("role", "dialog"); o.setAttribute("aria-label", "Carte pleine");
-    o.innerHTML = '<canvas></canvas><div class="fbox"><img src="logo.png" alt="Pheno &amp; Co"><h2>Bravo !</h2><p>Ta carte est pleine.<br><b>Ta prochaine coupe est offerte !</b></p><button class="btn btn-gold" type="button" style="width:100%">Super !</button></div>';
+    o.innerHTML = '<canvas></canvas><div class="fbox"><img src="logo.png" alt="Pheno &amp; Co"><h2>Bravo !</h2><p>Ta carte est pleine.<br><b>Ta prochaine coupe est offerte !</b></p>' + (function () { var c = state.data && state.data.rewards ? state.data.rewards.find(function (r) { return r.type === "coupe"; }) : null; return c ? '<p class="gold-due">⏳ Tu as ' + state.data.salon.reward_days + " jours pour l'utiliser : jusqu'au " + fmtLong(c.expires_at) + ".<br>Passé cette date, elle est perdue.</p>" : ""; })() + '<button class="btn btn-gold" type="button" style="width:100%">Super !</button></div>';
     document.body.appendChild(o);
     o.querySelector("button").addEventListener("click", function () { o.remove(); });
     try { Sound.stamp(); } catch (e) {}
@@ -1305,7 +1318,7 @@ a.btn{text-decoration:none;box-sizing:border-box}
 // Mise a jour automatique : a chaque ouverture ou retour sur la page, verifie s'il existe une nouvelle
 // version publiee et recharge. Changer APP_VERSION a chaque modification.
 (function () {
-  var APP_VERSION = '2026-11-07-notif1';
+  var APP_VERSION = '2026-11-10-delai1';
   var busy = false, last = 0;
   function check() {
     var now = Date.now();
