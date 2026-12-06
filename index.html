@@ -68,6 +68,7 @@ a.btn{text-decoration:none;box-sizing:border-box}
 .field input{width:100%;padding:15px 16px;border-radius:var(--r-md);border:1px solid var(--line);background:var(--coal);color:var(--cream);font-size:18px;letter-spacing:.04em}
 .err{color:var(--alert);font-size:14px;min-height:20px;margin:0}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:15px 18px;border-radius:var(--r-md);border:0;font-weight:700;font-size:16px}
+.testbar{margin:12px 0;border:1.5px dashed var(--gold);border-radius:16px;padding:12px;color:var(--gold-soft)}.testbar .tt{font-size:13px;margin-bottom:10px}.testbar .tt b{border:1px solid var(--gold);border-radius:999px;padding:1px 8px;margin-right:6px;font-size:12px}.testbar .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}.testbar button{min-height:46px;border-radius:12px;border:1px solid var(--gold);background:transparent;color:var(--gold-soft);font-weight:600;font-size:15px}.testbar button{grid-column:1/-1}.testbar button.main{background:var(--gold-grad);color:var(--ink);border:0}
 .btn-gold{background:var(--gold-grad);color:var(--ink);box-shadow:0 10px 26px rgba(201,168,76,.25)}
 .btn-ghost{background:transparent;color:var(--cream);border:1px solid var(--line)}
 .btn[disabled]{opacity:.6;cursor:default}
@@ -318,6 +319,7 @@ a.btn{text-decoration:none;box-sizing:border-box}
 
   <!-- Carte -->
   <section id="v-card" hidden>
+    <div class="testbar" id="c-testbar" hidden><div class="tt"><b>TEST</b>Carte test : tu tamponnes toi-même, comme au salon.</div><div class="row"><button type="button" class="main" id="t-stamp">+1 tampon</button><button type="button" id="t-coupe" hidden>Utiliser la coupe offerte</button><button type="button" id="t-reset">Remettre à zéro</button></div></div>
     <header class="top">
       <button class="icon-btn back" id="b-back" type="button" aria-label="Retour à l'accueil">‹ Accueil</button>
       <img src="logo.png" alt="">
@@ -344,7 +346,7 @@ a.btn{text-decoration:none;box-sizing:border-box}
           <div class="progress"><i id="c-progress" style="width:0"></i></div>
           <p class="next" id="c-next"></p>
           <p class="gold-due" id="c-due" hidden></p>
-          <p class="rulebar" id="c-rule">9 coupes = la 10<sup>e</sup> offerte · 🎡 roue aux cases 3 et 6</p>
+          <p class="rulebar" id="c-rule">9 coupes = la 10<sup>e</sup> offerte · 🎡 roue à la case 3</p>
         </article>
 
 
@@ -370,7 +372,7 @@ a.btn{text-decoration:none;box-sizing:border-box}
           <div id="c-rewards"></div>
           <ul class="rules">
             <li>Chaque coupe payée = 1 tampon (un par jour).</li>
-            <li>Aux 3e et 6e tampons : un tour de roue.</li>
+            <li>Au 3e tampon : un tour de roue.</li>
             <li id="rule-gift">Au 9e tampon : ta 10e coupe est offerte.</li>
             <li id="rule-days">Ta coupe offerte est valable 15 jours. Passé ce délai, elle expire.</li>
           </ul>
@@ -730,6 +732,9 @@ a.btn{text-decoration:none;box-sizing:border-box}
   function render(justChanged) {
     var d = state.data, size = d.salon.card_size, paid = size - 1, s = d.card.stamps;
     var hasCoupe = d.rewards.some(function (r) { return r.type === "coupe"; });
+    var isTest = !!(d.me && d.me.test);
+    $("c-testbar").hidden = !isTest;
+    if (isTest) { $("t-coupe").hidden = !hasCoupe; $("t-stamp").hidden = hasCoupe; }
     $("c-hello").textContent = "Salut " + (firstName(d.client.first_name) || "toi");
     $("c-tier").textContent = tierFor(d.client.visits);
     $("c-count").textContent = Math.min(s, paid);
@@ -839,6 +844,17 @@ a.btn{text-decoration:none;box-sizing:border-box}
     })(t0);
   }
 
+  async function testAction(a, btn) {
+    if (btn.disabled) return; btn.disabled = true;
+    var r; try { r = await db.rpc("card_test_action", { p_key: state.key, p_action: a }); } catch (e) { r = { error: e }; }
+    btn.disabled = false;
+    if (r.error || !r.data || !r.data.ok) { toast("Action test impossible. La carte test est peut-être éteinte."); return; }
+    if (a === "reset") { state.data = null; state.lastStamps = 0; toast("Carte test remise à zéro."); }
+    await loadCard();
+  }
+  $("t-stamp").addEventListener("click", function () { testAction("stamp", this); });
+  $("t-coupe").addEventListener("click", function () { testAction("coupe", this); });
+  $("t-reset").addEventListener("click", function () { if (confirm("Remettre la carte test à zéro ?")) testAction("reset", this); });
   async function loadCard(changedCheck) {
     var r;
     try { r = await db.rpc("card_get_k", { p_key: state.key }); } catch (e) { r = { error: e }; }
