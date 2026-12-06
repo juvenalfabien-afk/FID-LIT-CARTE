@@ -240,7 +240,7 @@ a.btn{text-decoration:none;box-sizing:border-box}
 .snd-row button.on{background:var(--gold-grad);color:var(--ink);border-color:transparent}
 @media (max-width:480px){#v-card .top>div:not(.spacer){display:none}#v-card .top .icon-btn{padding-inline:10px}}
 </style>
-<script>(function(){try{var sa=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone;if(sa&&!/carte|t=|m=|msg/.test(location.hash))location.replace("https://phenoandco-carte.netlify.app/");}catch(e){}})();</script>
+<script>(function(){try{var sa=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone;if(sa&&!/carte|t=|m=|msg|tap=/.test(location.hash))location.replace("https://phenoandco-carte.netlify.app/");}catch(e){}})();</script>
 </head>
 <body>
 <div class="wrap">
@@ -1011,10 +1011,38 @@ a.btn{text-decoration:none;box-sizing:border-box}
   $("b-cx-rebook").addEventListener("click", function () { closeCancel(); openBooking(); });
   setInterval(function () { if (state.key && !document.hidden && !$("v-card").hidden && $("o-cancel").hidden) loadRdv(); }, 30000);
 
+  function longToast(m) { toast(m); clearTimeout(toastTimer); toastTimer = setTimeout(function () { $("toast").hidden = true; }, 7000); }
+  function getPos() {
+    return new Promise(function (ok) {
+      if (!navigator.geolocation) return ok(null);
+      navigator.geolocation.getCurrentPosition(function (p) { ok(p.coords); }, function () { ok(null); }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+    });
+  }
+  async function selfStamp(code) {
+    var isTest = !!(state.data && state.data.me && state.data.me.test), pos = null;
+    if (!isTest) { longToast("Vérification : autorise la position pour prendre ton tampon au salon…"); pos = await getPos(); }
+    var r; try { r = await db.rpc("card_self_stamp", { p_key: state.key, p_code: code, p_lat: pos ? pos.latitude : null, p_lng: pos ? pos.longitude : null }); } catch (e) { r = { error: e }; }
+    if (r.error || !r.data) { longToast("Connexion impossible. Rescanne le QR du comptoir."); return; }
+    var d = r.data;
+    if (d.ok && d.added) { await loadCard(); return; }
+    var msg = {
+      deja_aujourdhui: "Tu as déjà ton tampon aujourd'hui. À la prochaine coupe !",
+      coupe_en_attente: "Ta coupe offerte t'attend : montre ta carte au coiffeur.",
+      ferme: "Le tampon libre-service n'est pas activé pour le moment. Montre ta carte au coiffeur.",
+      code: "Ce QR code n'est plus valable. Scanne celui du comptoir.",
+      horaires: "Le tampon se prend au salon, pendant les horaires d'ouverture.",
+      position: "Autorise la position pour prendre ton tampon, puis rescanne le QR du comptoir.",
+      loin: "Tu dois être au salon pour prendre ton tampon. Rescanne le QR sur place.",
+      pas_de_position_salon: "Le tampon libre-service n'est pas encore prêt. Montre ta carte au coiffeur."
+    }[d.reason || d.error];
+    longToast(msg || "Tampon impossible pour le moment. Montre ta carte au coiffeur.");
+  }
   async function enterCard() {
     if (!state.data) { show("v-loading"); await loadCard(true); }
     if (!state.data) return;
     show("v-card"); renderQR(); setupInstall(); maybeCelebrate(); loadRdv();
+    var tap = null; try { tap = JSON.parse(sessionStorage.getItem("pnc_tap") || "null"); sessionStorage.removeItem("pnc_tap"); } catch (e) {}
+    if (tap && tap.c && Date.now() - tap.t < 15 * 60000) { selfStamp(tap.c); return; }
     if (state.openMsg) { state.openMsg = false; openMsgs(); }
     if (state.data.card.wheel_tokens > 0) setTimeout(openWheel, 700);
   }
@@ -1299,6 +1327,9 @@ a.btn{text-decoration:none;box-sizing:border-box}
   $("b-sound").textContent = "Son : " + (state.soundOn ? "oui" : "non");
   var hash = location.hash;
   if (/msg/.test(hash)) state.openMsg = true;
+  // QR du comptoir (tampon libre-service) : on garde le code le temps que le client ouvre sa carte
+  var tapM = hash.match(/tap=([0-9a-f]{32})/i);
+  if (tapM) { try { sessionStorage.setItem("pnc_tap", JSON.stringify({ c: tapM[1].toLowerCase(), t: Date.now() })); } catch (e) {} history.replaceState(null, "", location.pathname); }
   var mLink = hash.match(/m=([0-9a-f]{64})/i), mOld = hash.match(/t=([0-9a-f-]{36})/i);
   if (mLink || mOld) history.replaceState(null, "", location.pathname);
   state.key = read(KEY_KEY);
@@ -1336,7 +1367,7 @@ a.btn{text-decoration:none;box-sizing:border-box}
 // Mise a jour automatique : a chaque ouverture ou retour sur la page, verifie s'il existe une nouvelle
 // version publiee et recharge. Changer APP_VERSION a chaque modification.
 (function () {
-  var APP_VERSION = '2026-11-10-delai1';
+  var APP_VERSION = '2026-12-06-libre-service';
   var busy = false, last = 0;
   function check() {
     var now = Date.now();
